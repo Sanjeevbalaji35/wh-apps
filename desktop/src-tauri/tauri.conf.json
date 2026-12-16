@@ -1,0 +1,24 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Wachsen Hoch",
+  "version": "1.0.0",
+  "identifier": "com.wachsenhoch.desktop",
+  "build": { "frontendDist": "../dist" },
+  "app": {
+    "windows": [],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "dmg", "appimage", "deb"],
+    "publisher": "Wachsen Hoch",
+    "homepage": "https://wachsenhoch.in",
+    "category": "Productivity",
+    "shortDescription": "Wachsen Hoch: projects, issues and chat for your team",
+    "longDescription": "The Wachsen Hoch desktop app. It opens app.wachsenhoch.in in its own window, so it is always the newest version.",
+    "copyright": "Wachsen Hoch",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "windows": { "nsis": { "installMode": "currentUser" } },
+    "linux": { "deb": { "section": "utils" } }
+  }
+}

@@ -1,0 +1,149 @@
+# Builds the Wachsen Hoch apps and attaches them to a GitHub release, with fixed names so the website's download links
+# (…/releases/latest/download/WH-Windows-Setup.exe and so on) always give the newest one.
+# Run it: Actions → "Build and release the apps" → Run workflow, with the version (e.g. 1.0.1). Or push a tag v1.0.1.
+name: Build and release the apps
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, e.g. 1.0.1'
+        required: true
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ github.event.inputs.version || github.ref_name }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - id: v
+        run: |
+          v="${VERSION#v}"
+          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::Version must look like 1.0.1"; exit 1; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ steps.v.outputs.tag }}"
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            gh release create "$tag" --title "Wachsen Hoch $tag" --notes "Download the app for your device from https://wachsenhoch.in/download" --target "$GITHUB_SHA"
+          fi
+
+  desktop:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            args: ''
+          - os: macos-latest
+            args: '--target universal-apple-darwin'
+          - os: ubuntu-22.04
+            args: ''
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - name: Linux build libraries
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Set the version
+        shell: bash
+        run: |
+          v="${{ needs.prepare.outputs.version }}"
+          node -e "const f='src-tauri/tauri.conf.json';const c=require('./'+f);c.version='$v';require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+          sed -i.bak "0,/^version = .*/s//version = \"$v\"/" src-tauri/Cargo.toml && rm src-tauri/Cargo.toml.bak
+      - run: npm install --no-audit --no-fund
+      - name: Build
+        shell: bash
+        run: npx tauri build ${{ matrix.args }}
+      - name: Attach to the release with fixed names
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ needs.prepare.outputs.tag }}"
+          v="${{ needs.prepare.outputs.version }}"
+          mkdir -p out
+          shopt -s nullglob globstar
+          for f in src-tauri/target/**/bundle/nsis/*-setup.exe; do cp "$f" "out/WH-Windows-Setup.exe"; cp "$f" "out/WH-Windows-Setup-$v.exe"; done
+          for f in src-tauri/target/**/bundle/dmg/*.dmg; do cp "$f" "out/WH-Mac.dmg"; cp "$f" "out/WH-Mac-$v.dmg"; done
+          for f in src-tauri/target/**/bundle/appimage/*.AppImage; do cp "$f" "out/WH-Linux.AppImage"; cp "$f" "out/WH-Linux-$v.AppImage"; done
+          for f in src-tauri/target/**/bundle/deb/*.deb; do cp "$f" "out/WH-Linux.deb"; cp "$f" "out/WH-Linux-$v.deb"; done
+          ls -la out
+          if [ -z "$(ls out)" ]; then echo "::error::No installer was built"; exit 1; fi
+          gh release upload "$tag" out/* --clobber
+
+  android:
+    needs: prepare
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the signing key is set up
+        id: key
+        env:
+          KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEY" ]; then echo "::warning::No Android signing key yet (see README), so no Android app this time."; echo "ready=false" >> "$GITHUB_OUTPUT"; else echo "ready=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-java@v4
+        if: steps.key.outputs.ready == 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.key.outputs.ready == 'true'
+        with:
+          gradle-version: '8.14.3'
+      - name: Build and sign
+        if: steps.key.outputs.ready == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          WH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          WH_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          WH_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          WH_VERSION_NAME: ${{ needs.prepare.outputs.version }}
+          WH_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/wh.keystore"
+          export WH_KEYSTORE_FILE="$RUNNER_TEMP/wh.keystore"
+          gradle --no-daemon assembleRelease
+          rm -f "$RUNNER_TEMP/wh.keystore"
+      - name: Attach to the release with a fixed name
+        if: steps.key.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ needs.prepare.outputs.version }}"
+          cp app/build/outputs/apk/release/app-release.apk WH-Android.apk
+          cp WH-Android.apk "WH-Android-$v.apk"
+          gh release upload "${{ needs.prepare.outputs.tag }}" WH-Android.apk "WH-Android-$v.apk" --clobber

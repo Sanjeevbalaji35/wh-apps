@@ -1,0 +1,46 @@
+// Wachsen Hoch for Android: a Trusted Web Activity (Google's way to ship a website as an app). It opens
+// https://app.wachsenhoch.in full-screen in the phone's Chrome engine, so sign-in, MFA and phone notifications work as on the web,
+// and every WH update reaches the app at once. The release is signed with the key in the repository's secrets (see README).
+plugins { id 'com.android.application' }
+
+def env = System.getenv()
+
+android {
+    namespace 'com.wachsenhoch.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.wachsenhoch.app'
+        minSdk 21
+        targetSdk 35
+        versionCode Integer.parseInt(env.WH_VERSION_CODE ?: '1')
+        versionName env.WH_VERSION_NAME ?: '1.0.0'
+    }
+
+    signingConfigs {
+        release {
+            if (env.WH_KEYSTORE_FILE) {
+                storeFile file(env.WH_KEYSTORE_FILE)
+                storePassword env.WH_KEYSTORE_PASSWORD
+                keyAlias env.WH_KEY_ALIAS
+                keyPassword env.WH_KEY_PASSWORD
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}
