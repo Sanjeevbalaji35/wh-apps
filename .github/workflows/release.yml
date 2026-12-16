@@ -92,11 +92,12 @@ jobs:
           tag="${{ needs.prepare.outputs.tag }}"
           v="${{ needs.prepare.outputs.version }}"
           mkdir -p out
-          shopt -s nullglob globstar
-          for f in src-tauri/target/**/bundle/nsis/*-setup.exe; do cp "$f" "out/WH-Windows-Setup.exe"; cp "$f" "out/WH-Windows-Setup-$v.exe"; done
-          for f in src-tauri/target/**/bundle/dmg/*.dmg; do cp "$f" "out/WH-Mac.dmg"; cp "$f" "out/WH-Mac-$v.dmg"; done
-          for f in src-tauri/target/**/bundle/appimage/*.AppImage; do cp "$f" "out/WH-Linux.AppImage"; cp "$f" "out/WH-Linux-$v.AppImage"; done
-          for f in src-tauri/target/**/bundle/deb/*.deb; do cp "$f" "out/WH-Linux.deb"; cp "$f" "out/WH-Linux-$v.deb"; done
+          # find, not **: macOS runners ship bash 3.2, which has no globstar.
+          pick() { find src-tauri/target -path "*/bundle/$1/*" -name "$2" -type f | head -n 1; }
+          f=$(pick nsis '*-setup.exe'); [ -n "$f" ] && cp "$f" out/WH-Windows-Setup.exe && cp "$f" "out/WH-Windows-Setup-$v.exe"
+          f=$(pick dmg '*.dmg'); [ -n "$f" ] && cp "$f" out/WH-Mac.dmg && cp "$f" "out/WH-Mac-$v.dmg"
+          f=$(pick appimage '*.AppImage'); [ -n "$f" ] && cp "$f" out/WH-Linux.AppImage && cp "$f" "out/WH-Linux-$v.AppImage"
+          f=$(pick deb '*.deb'); [ -n "$f" ] && cp "$f" out/WH-Linux.deb && cp "$f" "out/WH-Linux-$v.deb"
           ls -la out
           if [ -z "$(ls out)" ]; then echo "::error::No installer was built"; exit 1; fi
           gh release upload "$tag" out/* --clobber
