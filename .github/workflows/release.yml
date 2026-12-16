@@ -42,7 +42,8 @@ jobs:
         run: |
           tag="${{ steps.v.outputs.tag }}"
           if ! gh release view "$tag" > /dev/null 2>&1; then
-            gh release create "$tag" --title "Wachsen Hoch $tag" --notes "Download the app for your device from https://wachsenhoch.in/download" --target "$GITHUB_SHA"
+            # A draft until every file is attached (the publish job), so "latest" never points at a release with missing files.
+            gh release create "$tag" --draft --title "Wachsen Hoch $tag" --notes "Download the app for your device from https://wachsenhoch.in/download" --target "$GITHUB_SHA"
           fi
 
   desktop:
@@ -148,3 +149,14 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk WH-Android.apk
           cp WH-Android.apk "WH-Android-$v.apk"
           gh release upload "${{ needs.prepare.outputs.tag }}" WH-Android.apk "WH-Android-$v.apk" --clobber
+
+  publish:
+    # Only when every build attached its files; a failed build leaves the release a draft and "latest" stays on the last good one.
+    needs: [prepare, desktop, android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit "${{ needs.prepare.outputs.tag }}" --draft=false --latest

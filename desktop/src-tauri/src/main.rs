@@ -7,6 +7,11 @@ use tauri::{Manager, Url, WebviewUrl, WebviewWindowBuilder};
 
 const APP_URL: &str = "https://app.wachsenhoch.in/";
 
+// Tells WH's pages they are inside the desktop app, so they stop offering "Get the app" (src/components/install-app-button.tsx).
+fn mark_desktop_app() -> String {
+    format!("window.__WH_DESKTOP__ = {{ version: '{}' }};", env!("CARGO_PKG_VERSION"))
+}
+
 fn stays_inside(url: &Url) -> bool {
     match url.scheme() {
         "https" => matches!(url.host_str(), Some("app.wachsenhoch.in") | Some("wachsenhoch.in") | Some("www.wachsenhoch.in")),
@@ -31,6 +36,7 @@ fn main() {
                 .title("Wachsen Hoch")
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(380.0, 560.0)
+                .initialization_script(&mark_desktop_app())
                 .on_navigation(|url| {
                     if stays_inside(url) {
                         return true;
